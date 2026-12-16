@@ -27,6 +27,8 @@ jobs:
         with:
           path: .buildozer
           key: ${{ runner.os }}-buildozer-v4-${{ hashFiles('buildozer.spec') }}
+          restore-keys: |
+            ${{ runner.os }}-buildozer-v4-
 
       - name: Install Buildozer, Cython & Fix RC Build-Tools Parsing
         run: |

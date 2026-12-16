@@ -3,26 +3,220 @@
 from __future__ import annotations
 
 import ctypes
+import ctypes.util
 import math
 import os
 import sys
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
-import OpenGL
-OpenGL.ERROR_CHECKING = False
 
 
 IS_ANDROID = (
     ("ANDROID_ARGUMENT" in os.environ)
     or ("ANDROID_BOOTLOGO" in os.environ)
+    or ("ANDROID_PRIVATE" in os.environ)
+    or ("P4A_MINSDK" in os.environ)
     or (sys.platform == "android")
 )
 
+
+class _AndroidGLES2Shim:
+    """Zero-dependency ctypes wrapper around Android libGLESv2.so (avoids PyOpenGL platform crashes)."""
+
+    GL_FALSE = 0
+    GL_TRUE = 1
+    GL_LINES = 0x0001
+    GL_TRIANGLES = 0x0004
+    GL_SRC_ALPHA = 0x0302
+    GL_ONE_MINUS_SRC_ALPHA = 0x0303
+    GL_FRONT = 0x0404
+    GL_BACK = 0x0405
+    GL_CULL_FACE = 0x0B44
+    GL_DEPTH_TEST = 0x0B71
+    GL_BLEND = 0x0BE2
+    GL_TEXTURE_2D = 0x0DE1
+    GL_UNSIGNED_BYTE = 0x1401
+    GL_FLOAT = 0x1406
+    GL_RGBA = 0x1908
+    GL_VERSION = 0x1F02
+    GL_NEAREST = 0x2600
+    GL_LINEAR = 0x2601
+    GL_TEXTURE_MAG_FILTER = 0x2800
+    GL_TEXTURE_MIN_FILTER = 0x2801
+    GL_TEXTURE_WRAP_S = 0x2802
+    GL_TEXTURE_WRAP_T = 0x2803
+    GL_CLAMP_TO_EDGE = 0x812F
+    GL_TEXTURE0 = 0x84C0
+    GL_ARRAY_BUFFER = 0x8892
+    GL_STATIC_DRAW = 0x88E4
+    GL_DYNAMIC_DRAW = 0x88E8
+    GL_FRAGMENT_SHADER = 0x8B30
+    GL_VERTEX_SHADER = 0x8B31
+    GL_COMPILE_STATUS = 0x8B81
+    GL_LINK_STATUS = 0x8B82
+    GL_DEPTH_BUFFER_BIT = 0x00000100
+    GL_COLOR_BUFFER_BIT = 0x00004000
+
+    def __init__(self, lib_path: Optional[str] = None) -> None:
+        if lib_path is not None:
+            lib = ctypes.CDLL(lib_path)
+        else:
+            found = ctypes.util.find_library("GLESv2") or "libGLESv2.so"
+            lib = ctypes.CDLL(found)
+        self._lib = lib
+
+        c_int = ctypes.c_int
+        c_uint = ctypes.c_uint
+        c_float = ctypes.c_float
+        c_ubyte = ctypes.c_ubyte
+        c_void_p = ctypes.c_void_p
+        c_char_p = ctypes.c_char_p
+        c_ssize_p = ctypes.c_ssize_t
+
+        def bind(name: str, argtypes: list, restype=None):
+            fn = getattr(lib, name)
+            fn.argtypes = argtypes
+            fn.restype = restype
+            return fn
+
+        self._glGetString = bind("glGetString", [c_uint], c_char_p)
+        self.glViewport = bind("glViewport", [c_int, c_int, c_int, c_int])
+        self.glClearColor = bind("glClearColor", [c_float, c_float, c_float, c_float])
+        self.glClear = bind("glClear", [c_uint])
+        self.glEnable = bind("glEnable", [c_uint])
+        self.glDisable = bind("glDisable", [c_uint])
+        self.glCullFace = bind("glCullFace", [c_uint])
+        self.glBlendFunc = bind("glBlendFunc", [c_uint, c_uint])
+        self._glDepthMask = bind("glDepthMask", [c_ubyte])
+
+        self.glCreateShader = bind("glCreateShader", [c_uint], c_uint)
+        self._glShaderSource = bind("glShaderSource", [c_uint, c_int, ctypes.POINTER(c_char_p), ctypes.POINTER(c_int)])
+        self.glCompileShader = bind("glCompileShader", [c_uint])
+        self._glGetShaderiv = bind("glGetShaderiv", [c_uint, c_uint, ctypes.POINTER(c_int)])
+        self._glGetShaderInfoLog = bind("glGetShaderInfoLog", [c_uint, c_int, ctypes.POINTER(c_int), c_char_p])
+
+        self.glCreateProgram = bind("glCreateProgram", [], c_uint)
+        self.glAttachShader = bind("glAttachShader", [c_uint, c_uint])
+        self.glLinkProgram = bind("glLinkProgram", [c_uint])
+        self._glGetProgramiv = bind("glGetProgramiv", [c_uint, c_uint, ctypes.POINTER(c_int)])
+        self._glGetProgramInfoLog = bind("glGetProgramInfoLog", [c_uint, c_int, ctypes.POINTER(c_int), c_char_p])
+        self.glDeleteShader = bind("glDeleteShader", [c_uint])
+        self.glUseProgram = bind("glUseProgram", [c_uint])
+
+        self._glGetAttribLocation = bind("glGetAttribLocation", [c_uint, c_char_p], c_int)
+        self._glGetUniformLocation = bind("glGetUniformLocation", [c_uint, c_char_p], c_int)
+
+        self.glUniform1f = bind("glUniform1f", [c_int, c_float])
+        self.glUniform1i = bind("glUniform1i", [c_int, c_int])
+        self._glUniform3fv = bind("glUniform3fv", [c_int, c_int, ctypes.POINTER(c_float)])
+        self.glUniform4f = bind("glUniform4f", [c_int, c_float, c_float, c_float, c_float])
+        self._glUniformMatrix4fv = bind("glUniformMatrix4fv", [c_int, c_int, c_ubyte, ctypes.POINTER(c_float)])
+
+        self.glEnableVertexAttribArray = bind("glEnableVertexAttribArray", [c_uint])
+        self.glDisableVertexAttribArray = bind("glDisableVertexAttribArray", [c_uint])
+        self._glVertexAttribPointer = bind("glVertexAttribPointer", [c_uint, c_int, c_uint, c_ubyte, c_int, c_void_p])
+
+        self._glGenBuffers = bind("glGenBuffers", [c_int, ctypes.POINTER(c_uint)])
+        self._glDeleteBuffers = bind("glDeleteBuffers", [c_int, ctypes.POINTER(c_uint)])
+        self.glBindBuffer = bind("glBindBuffer", [c_uint, c_uint])
+        self._glBufferData = bind("glBufferData", [c_uint, c_ssize_p, c_void_p, c_uint])
+        self.glDrawArrays = bind("glDrawArrays", [c_uint, c_int, c_int])
+
+        self._glGenTextures = bind("glGenTextures", [c_int, ctypes.POINTER(c_uint)])
+        self.glBindTexture = bind("glBindTexture", [c_uint, c_uint])
+        self.glActiveTexture = bind("glActiveTexture", [c_uint])
+        self.glTexParameteri = bind("glTexParameteri", [c_uint, c_uint, c_int])
+        self._glTexImage2D = bind("glTexImage2D", [c_uint, c_int, c_int, c_int, c_int, c_int, c_uint, c_uint, c_void_p])
+        self._glTexSubImage2D = bind("glTexSubImage2D", [c_uint, c_int, c_int, c_int, c_int, c_int, c_uint, c_uint, c_void_p])
+
+    def glGetString(self, name: int):
+        return self._glGetString(name)
+
+    def glDepthMask(self, flag: bool) -> None:
+        self._glDepthMask(1 if flag else 0)
+
+    def glShaderSource(self, shader: int, src: str) -> None:
+        raw = src.encode("utf-8")
+        c_buf = ctypes.c_char_p(raw)
+        arr = (ctypes.c_char_p * 1)(c_buf)
+        length = ctypes.c_int(len(raw))
+        self._glShaderSource(shader, 1, arr, ctypes.byref(length))
+
+    def glGetShaderiv(self, shader: int, pname: int) -> int:
+        val = ctypes.c_int(0)
+        self._glGetShaderiv(shader, pname, ctypes.byref(val))
+        return int(val.value)
+
+    def glGetShaderInfoLog(self, shader: int) -> bytes:
+        buf = ctypes.create_string_buffer(2048)
+        ln = ctypes.c_int(0)
+        self._glGetShaderInfoLog(shader, 2048, ctypes.byref(ln), buf)
+        return buf.raw[:ln.value]
+
+    def glGetProgramiv(self, prog: int, pname: int) -> int:
+        val = ctypes.c_int(0)
+        self._glGetProgramiv(prog, pname, ctypes.byref(val))
+        return int(val.value)
+
+    def glGetProgramInfoLog(self, prog: int) -> bytes:
+        buf = ctypes.create_string_buffer(2048)
+        ln = ctypes.c_int(0)
+        self._glGetProgramInfoLog(prog, 2048, ctypes.byref(ln), buf)
+        return buf.raw[:ln.value]
+
+    def glGetAttribLocation(self, prog: int, name: str) -> int:
+        return int(self._glGetAttribLocation(prog, name.encode("ascii")))
+
+    def glGetUniformLocation(self, prog: int, name: str) -> int:
+        return int(self._glGetUniformLocation(prog, name.encode("ascii")))
+
+    def glUniform3fv(self, loc: int, count: int, arr: np.ndarray) -> None:
+        a = np.ascontiguousarray(arr, dtype=np.float32)
+        self._glUniform3fv(loc, count, a.ctypes.data_as(ctypes.POINTER(ctypes.c_float)))
+
+    def glUniformMatrix4fv(self, loc: int, count: int, transpose: int, arr: np.ndarray) -> None:
+        a = np.ascontiguousarray(arr, dtype=np.float32)
+        self._glUniformMatrix4fv(loc, count, int(transpose), a.ctypes.data_as(ctypes.POINTER(ctypes.c_float)))
+
+    def glVertexAttribPointer(self, idx: int, size: int, typ: int, norm: int, stride: int, ptr) -> None:
+        if isinstance(ptr, int):
+            ptr = ctypes.c_void_p(ptr)
+        self._glVertexAttribPointer(idx, size, typ, int(norm), stride, ptr)
+
+    def glGenBuffers(self, n: int):
+        arr = (ctypes.c_uint * n)()
+        self._glGenBuffers(n, arr)
+        return int(arr[0]) if n == 1 else [int(arr[i]) for i in range(n)]
+
+    def glDeleteBuffers(self, n: int, bufs) -> None:
+        arr = (ctypes.c_uint * n)(*[int(x) for x in bufs[:n]])
+        self._glDeleteBuffers(n, arr)
+
+    def glBufferData(self, target: int, size: int, data: np.ndarray, usage: int) -> None:
+        a = np.ascontiguousarray(data)
+        self._glBufferData(target, int(size), a.ctypes.data_as(ctypes.c_void_p), usage)
+
+    def glGenTextures(self, n: int):
+        arr = (ctypes.c_uint * n)()
+        self._glGenTextures(n, arr)
+        return int(arr[0]) if n == 1 else [int(arr[i]) for i in range(n)]
+
+    def glTexImage2D(self, target, level, internalfmt, w, h, border, fmt, typ, pixels) -> None:
+        buf = ctypes.c_char_p(bytes(pixels)) if isinstance(pixels, (bytes, bytearray, memoryview)) else pixels
+        self._glTexImage2D(target, level, internalfmt, w, h, border, fmt, typ, ctypes.cast(buf, ctypes.c_void_p))
+
+    def glTexSubImage2D(self, target, level, xoff, yoff, w, h, fmt, typ, pixels) -> None:
+        buf = ctypes.c_char_p(bytes(pixels)) if isinstance(pixels, (bytes, bytearray, memoryview)) else pixels
+        self._glTexSubImage2D(target, level, xoff, yoff, w, h, fmt, typ, ctypes.cast(buf, ctypes.c_void_p))
+
+
 if IS_ANDROID:
-    import OpenGL.GLES2 as gl  # type: ignore
+    gl = _AndroidGLES2Shim()
 else:
+    import OpenGL  # type: ignore
+    OpenGL.ERROR_CHECKING = False
     import OpenGL.GL as gl  # type: ignore
 
 
@@ -35,14 +229,14 @@ def detect_gl_version() -> Tuple[int, int, bool]:
     try:
         raw = gl.glGetString(gl.GL_VERSION)
         if not raw:
-            return (1, 1, False)
+            return (2, 0, True) if IS_ANDROID else (1, 1, False)
         ver_str = raw.decode("utf-8", errors="ignore") if isinstance(raw, (bytes, bytearray)) else str(raw)
     except Exception:
-        return (1, 1, False)
+        return (2, 0, True) if IS_ANDROID else (1, 1, False)
 
-    is_es = "OpenGL ES" in ver_str
+    is_es = ("OpenGL ES" in ver_str) or IS_ANDROID
     cleaned = ver_str.replace("OpenGL ES", "").replace("CM", "").strip()
-    major, minor = 1, 1
+    major, minor = (2, 0) if IS_ANDROID else (1, 1)
     for token in cleaned.split():
         parts = token.split(".")
         if len(parts) >= 2 and parts[0].isdigit():
@@ -464,7 +658,6 @@ class GLES2Backend:
         self.scene_prog = _link_program(header + _SCENE_VERT_BODY, header + _SCENE_FRAG_BODY)
         self.hud_prog = _link_program(header + _HUD_VERT_BODY, header + _HUD_FRAG_BODY)
 
-        # Scene attribute & uniform locations
         self.a_pos = gl.glGetAttribLocation(self.scene_prog, "a_pos")
         self.a_norm = gl.glGetAttribLocation(self.scene_prog, "a_norm")
         self.a_col = gl.glGetAttribLocation(self.scene_prog, "a_col")
@@ -482,13 +675,11 @@ class GLES2Backend:
         self.u_cam_pos = gl.glGetUniformLocation(self.scene_prog, "u_cam_pos")
         self.u_tint = gl.glGetUniformLocation(self.scene_prog, "u_tint")
 
-        # HUD attribute & uniform locations
         self.h_a_pos = gl.glGetAttribLocation(self.hud_prog, "a_pos")
         self.h_a_uv = gl.glGetAttribLocation(self.hud_prog, "a_uv")
         self.h_u_ortho = gl.glGetUniformLocation(self.hud_prog, "u_ortho")
         self.h_u_tex = gl.glGetUniformLocation(self.hud_prog, "u_tex")
 
-        # Frame state
         self.proj = mat4_identity()
         self.view = mat4_identity()
         self.model_stack: List[np.ndarray] = [mat4_identity()]

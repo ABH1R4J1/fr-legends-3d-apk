@@ -5,18 +5,16 @@ from __future__ import annotations
 import math
 import os
 import sys
+import traceback
 from typing import Dict, List
-
-import OpenGL
-OpenGL.ERROR_CHECKING = False
 
 import numpy as np
 import pygame
 from pygame.locals import DOUBLEBUF, FULLSCREEN, OPENGL, RESIZABLE
 
+from gles2_backend import is_android_env
 from audio import SoundManager
 from car import DriftCar, resolve_car_collisions
-from gles2_backend import is_android_env
 from network import MultiplayerSession, get_local_ip
 from renderer import GameRenderer
 from track import RaceTrack, TRACK_CATALOG
@@ -88,19 +86,25 @@ def main() -> int:
         os.environ.setdefault("SDL_TOUCH_MOUSE_EVENTS", "0")
     pygame.init()
     if on_android:
-        info = pygame.display.Info()
-        width = int(info.current_w or 1280)
-        height = int(info.current_h or 720)
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_ES)
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 2)
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 0)
-        flags = DOUBLEBUF | OPENGL | FULLSCREEN
+        pygame.display.gl_set_attribute(pygame.GL_DEPTH_SIZE, 16)
+        try:
+            screen = pygame.display.set_mode((0, 0), DOUBLEBUF | OPENGL | FULLSCREEN)
+        except Exception:
+            pygame.display.gl_reset_attributes()
+            pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_ES)
+            pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 2)
+            screen = pygame.display.set_mode((0, 0), DOUBLEBUF | OPENGL)
+        width, height = screen.get_size()
+        width = max(320, int(width))
+        height = max(240, int(height))
     else:
         width, height = 1024, 576
-        flags = DOUBLEBUF | OPENGL | RESIZABLE
+        pygame.display.gl_set_attribute(pygame.GL_DEPTH_SIZE, 24)
+        pygame.display.set_mode((width, height), DOUBLEBUF | OPENGL | RESIZABLE)
     pygame.display.set_caption("ABHI Studio — FR Legends 3D")
-    pygame.display.gl_set_attribute(pygame.GL_DEPTH_SIZE, 24)
-    pygame.display.set_mode((width, height), flags)
 
     track_idx = 0
     track = RaceTrack(track_id=TRACK_CATALOG[track_idx]["id"], seed=86)
@@ -639,4 +643,14 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:
+        traceback.print_exc()
+        try:
+            err_path = os.path.join(os.getcwd(), "crash_log.txt")
+            with open(err_path, "w", encoding="utf-8") as ef:
+                traceback.print_exc(file=ef)
+        except Exception:
+            pass
+        sys.exit(1)

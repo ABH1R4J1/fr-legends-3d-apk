@@ -7,9 +7,6 @@ import os
 import random
 from typing import Dict, List, Tuple
 
-import OpenGL
-OpenGL.ERROR_CHECKING = False
-
 import numpy as np
 import pygame
 
@@ -447,6 +444,8 @@ class GameRenderer:
         self._last_mv: np.ndarray | None = None
         self._last_pj: np.ndarray | None = None
         self._cars_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "cars")
+        if not os.path.exists(self._cars_dir):
+            self._cars_dir = os.path.join(os.getcwd(), "assets", "cars")
         self._cache_dir = os.path.join(self._cars_dir, "cache")
 
         self.hud_tex: int | None = None
@@ -473,12 +472,24 @@ class GameRenderer:
         }
 
         pygame.font.init()
-        self.font_title = pygame.font.SysFont("impact", 64)
-        self.font_huge = pygame.font.SysFont("segoeui", 44, bold=True)
-        self.font_large = pygame.font.SysFont("segoeui", 26, bold=True)
-        self.font_med = pygame.font.SysFont("segoeui", 18, bold=True)
-        self.font_small = pygame.font.SysFont("segoeui", 13, bold=True)
-        self.font_mono = pygame.font.SysFont("consolas", 17, bold=True)
+
+        def make_font(name: str, size: int, bold: bool = False) -> pygame.font.Font:
+            if not IS_ANDROID:
+                try:
+                    return pygame.font.SysFont(name, size, bold=bold)
+                except Exception:
+                    pass
+            try:
+                return pygame.font.Font(None, int(size * 1.15))
+            except Exception:
+                return pygame.font.SysFont(None, size)
+
+        self.font_title = make_font("impact", 64)
+        self.font_huge = make_font("segoeui", 44, bold=True)
+        self.font_large = make_font("segoeui", 26, bold=True)
+        self.font_med = make_font("segoeui", 18, bold=True)
+        self.font_small = make_font("segoeui", 13, bold=True)
+        self.font_mono = make_font("consolas", 17, bold=True)
 
         self._update_map_bounds()
 

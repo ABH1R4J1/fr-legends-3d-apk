@@ -19,7 +19,7 @@ class SoundManager:
 
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init(frequency=self.sample_rate, size=-16, channels=2, buffer=512)
+                pygame.mixer.init(frequency=self.sample_rate, size=-16, channels=2, buffer=1024)
             self._build_sounds()
             self.enabled = True
         except Exception:
