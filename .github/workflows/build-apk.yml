@@ -30,7 +30,7 @@ jobs:
 
       - name: Install Buildozer, Cython & Fix RC Build-Tools Parsing
         run: |
-          pip3 install --user --upgrade buildozer "cython==0.29.36"
+          pip3 install --user --upgrade buildozer cython
           python3 - << 'PY'
           import buildozer.targets.android as ba
           p = ba.__file__
