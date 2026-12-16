@@ -25,9 +25,12 @@ jobs:
       - name: Cache Buildozer toolchain
         uses: actions/cache@v4
         with:
-          path: .buildozer
-          key: ${{ runner.os }}-buildozer-v4-${{ hashFiles('buildozer.spec') }}
+          path: |
+            .buildozer
+            ~/.buildozer
+          key: ${{ runner.os }}-buildozer-v5-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
+            ${{ runner.os }}-buildozer-v5-
             ${{ runner.os }}-buildozer-v4-
 
       - name: Install Buildozer, Cython & Fix RC Build-Tools Parsing
@@ -50,7 +53,10 @@ jobs:
       - name: Build Debug APK (OpenGL ES 2.0)
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          rm -rf "$HOME/.buildozer/android/platform/android-sdk"
+          if [ ! -d "$HOME/.buildozer/android/platform/android-sdk/platforms/android-34" ]; then
+            rm -rf "$HOME/.buildozer/android/platform/android-sdk"
+            rm -f .buildozer/state.db
+          fi
           yes | buildozer -v android debug
 
       - name: Upload APK Artifact
