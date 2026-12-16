@@ -37,7 +37,7 @@ jobs:
           with open(p, "r", encoding="utf-8") as f:
               src = f.read()
           old = "if not line.strip().startswith('build-tools;'):"
-          new = "if not line.strip().startswith('build-tools;') or 'rc' in line.lower() or '-' in line.split(';')[1]:"
+          new = "if not line.strip().startswith('build-tools;') or 'rc' in line.strip().split()[0].lower():"
           assert old in src, "Expected build-tools line not found in " + p
           src = src.replace(old, new)
           with open(p, "w", encoding="utf-8") as f:
