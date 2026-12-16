@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.buildozer/
+bin/
+.venv/
+*.log
+assets/cars/cache/*_v1.npz
+assets/cars/cache/*_v2.npz
+assets/cars/cache/porsche_911_v3.npz
