@@ -11,16 +11,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
       - name: Install Buildozer system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip build-essential git zip unzip openjdk-17-jdk autoconf automake libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev ccache
+          sudo apt-get install -y python3-pip build-essential git zip unzip autoconf automake libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev ccache
 
       - name: Cache Buildozer toolchain
         uses: actions/cache@v4
         with:
           path: .buildozer
-          key: ${{ runner.os }}-buildozer-v3-${{ hashFiles('buildozer.spec') }}
+          key: ${{ runner.os }}-buildozer-v4-${{ hashFiles('buildozer.spec') }}
 
       - name: Install Buildozer, Cython & Fix RC Build-Tools Parsing
         run: |
@@ -39,16 +45,10 @@ jobs:
           print("Patched buildozer android target cleanly:", p)
           PY
 
-      - name: Pre-accept Android SDK licenses
-        run: |
-          mkdir -p ~/.android "$HOME/.buildozer/android/platform/android-sdk/licenses"
-          touch ~/.android/repositories.cfg
-          printf "\n24333f8a53b6899eaab62e2ad13bde94d99eef16" > "$HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-license"
-          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-preview-license"
-
       - name: Build Debug APK (OpenGL ES 2.0)
         run: |
           export PATH="$HOME/.local/bin:$PATH"
+          rm -rf "$HOME/.buildozer/android/platform/android-sdk"
           yes | buildozer -v android debug
 
       - name: Upload APK Artifact
